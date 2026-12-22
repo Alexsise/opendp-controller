@@ -1,0 +1,14 @@
+/target/
+*.exe
+*.msi
+*.pcap
+*.pcapng
+*.cap
+/captures/
+/profiles/
+*.db
+*.db-*
+*.sqlite*
+.env
+.env.*
+*.md
