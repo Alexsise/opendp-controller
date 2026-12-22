@@ -1,0 +1,29 @@
+{
+  "source": "Reconstructed from KD21A snapshot terminal output, mapped keys only",
+  "effect": "Static",
+  "configured_rgb": [255, 0, 0],
+  "brightness": 2,
+  "readings": [
+    {"key": "Del", "led_index": 119, "rgb": [30, 0, 0]},
+    {"key": "home", "led_index": 117, "rgb": [30, 0, 0]},
+    {"key": "PgUp", "led_index": 118, "rgb": [30, 0, 0]},
+    {"key": "PgDn", "led_index": 121, "rgb": [30, 0, 0]},
+    {"key": "Num", "led_index": 32, "rgb": [30, 0, 0]},
+    {"key": "/", "led_index": 33, "rgb": [30, 0, 0]},
+    {"key": "*", "led_index": 34, "rgb": [30, 0, 0]},
+    {"key": "-", "led_index": 122, "rgb": [30, 0, 0]},
+    {"key": "7", "led_index": 50, "rgb": [30, 0, 0]},
+    {"key": "8", "led_index": 51, "rgb": [30, 0, 0]},
+    {"key": "9", "led_index": 52, "rgb": [30, 0, 0]},
+    {"key": "+", "led_index": 123, "rgb": [30, 0, 0]},
+    {"key": "4", "led_index": 68, "rgb": [30, 0, 0]},
+    {"key": "5", "led_index": 69, "rgb": [30, 0, 0]},
+    {"key": "6", "led_index": 70, "rgb": [30, 0, 0]},
+    {"key": "1", "led_index": 86, "rgb": [30, 0, 0]},
+    {"key": "2", "led_index": 87, "rgb": [30, 0, 0]},
+    {"key": "3", "led_index": 88, "rgb": [30, 0, 0]},
+    {"key": "Enter", "led_index": 106, "rgb": [30, 0, 0]},
+    {"key": "0", "led_index": 104, "rgb": [30, 0, 0]},
+    {"key": ".", "led_index": 105, "rgb": [30, 0, 0]}
+  ]
+}

@@ -2,11 +2,12 @@
 use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::io::{self, Error, ErrorKind};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Endpoint {
     pub vid: u16,
     pub pid: u16,
-    pub product: &'static str,
+    pub product: String,
     pub interface: i32,
     pub usage_page: u16,
     pub usage: u16,
@@ -20,15 +21,15 @@ pub enum Kind {
     Output,
 }
 impl Endpoint {
-    fn matches(self, d: &DeviceInfo) -> bool {
+    fn matches(&self, d: &DeviceInfo) -> bool {
         d.vendor_id() == self.vid
             && d.product_id() == self.pid
-            && d.product_string() == Some(self.product)
+            && d.product_string() == Some(self.product.as_str())
             && d.interface_number() == self.interface
             && d.usage_page() == self.usage_page
             && d.usage() == self.usage
     }
-    fn find(self, api: &HidApi) -> io::Result<&DeviceInfo> {
+    fn find<'a>(&self, api: &'a HidApi) -> io::Result<&'a DeviceInfo> {
         let mut matches = api.device_list().filter(|d| self.matches(d));
         let first = matches.next().ok_or(ErrorKind::NotFound)?;
         if matches.next().is_some() {
@@ -39,19 +40,19 @@ impl Endpoint {
         }
         Ok(first)
     }
-    pub fn detect(self) -> io::Result<u16> {
+    pub fn detect(&self) -> io::Result<u16> {
         let api = HidApi::new().map_err(Error::other)?;
         Ok(self.find(&api)?.release_number())
     }
-    pub fn open(self) -> io::Result<Session<HidDevice>> {
+    pub fn open(&self) -> io::Result<Session<HidDevice>> {
         let api = HidApi::new().map_err(Error::other)?;
         let device = self.find(&api)?.open_device(&api).map_err(Error::other)?;
         Ok(Session {
-            endpoint: self,
+            endpoint: self.clone(),
             device,
         })
     }
-    pub fn prepare(self, kind: Kind, payload: &[u8]) -> io::Result<Vec<u8>> {
+    pub fn prepare(&self, kind: Kind, payload: &[u8]) -> io::Result<Vec<u8>> {
         let len = match kind {
             Kind::Feature => self.feature_bytes,
             Kind::Output => self.output_bytes,
@@ -109,7 +110,7 @@ impl<B: Backend> Session<B> {
         self.device.transmit(kind, &frame)
     }
     pub fn read_feature(&mut self) -> io::Result<Vec<u8>> {
-        let e = self.endpoint;
+        let e = &self.endpoint;
         let mut frame = e.prepare(Kind::Feature, &vec![0; e.feature_bytes])?;
         let n = self.device.receive_feature(&mut frame)?;
         if n != frame.len() || frame[0] != e.report_id {
@@ -151,10 +152,14 @@ mod tests {
     #[test]
     fn framing_and_dispatch() {
         let mut s = Session {
-            endpoint: KD21A,
+            endpoint: KD21A.endpoint.clone(),
             device: Fake::default(),
         };
-        let p = Settings::initial(1).packet(1);
+        let p = KD21A
+            .lighting()
+            .unwrap()
+            .packet(1, Settings::initial(1))
+            .unwrap();
         assert!(s.send(Kind::Feature, &p[..63]).is_err());
         assert!(s.device.0.is_empty());
         s.send(Kind::Feature, &p).unwrap();

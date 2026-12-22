@@ -1,0 +1,47 @@
+# KD21A feature payload, excluding the HID report ID.
+size = 64
+fill = 0
+brightness = [1, 5]
+speed = [1, 5]
+
+[offsets]
+effect = 0
+red = 1
+green = 2
+blue = 3
+colorful = 8
+brightness = 9
+speed = 10
+direction = 11
+
+[constants]
+14 = 0xAA
+15 = 0x55
+
+[direction]
+right = 0
+left = 1
+up = 2
+down = 3
+
+[effects]
+"LED Off" = 0
+Static = 1
+SingleOn = 2
+SingleOff = 3
+Glittering = 4
+Falling = 5
+Colourful = 6
+Breath = 7
+Spectrum = 8
+Outward = 9
+Scrolling = 10
+Rolling = 11
+Rotating = 12
+Explode = 13
+Launch = 14
+Ripples = 15
+Flowing = 16
+Pulsating = 17
+Tilt = 18
+Shuttle = 19

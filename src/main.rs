@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod preferences;
 use std::ffi::c_void;
 type Window = *mut c_void;
 type Callback = extern "system" fn(Window, u32, usize, isize) -> isize;
@@ -59,9 +60,9 @@ impl Template {
     }
 }
 
+use opendp_controller::KD21A;
 use opendp_controller::lighting::{EFFECTS, Settings};
 use std::cell::Cell;
-const KEYS: &str = include_str!("../supported_devices/KD21A.tsv");
 const BUTTON: (u16, u16, u16) = (0, 0x5001, 0x80);
 const TEXT: (u16, u16, u16) = (0x80, 0x5000, 0x82);
 const DROP: (u16, u16, u16) = (3, 0x5021, 0x85);
@@ -74,18 +75,13 @@ unsafe extern "system" {
 }
 fn template() -> Vec<u32> {
     // Caption, system menu, sizing border, minimize and maximize.
-    let mut t = Template(vec![0x440, 0xcf, 0, 0, 0, 0, 0, 424, 316, 0, 0]);
+    let mut t = Template(vec![0x440, 0xcf, 0, 0, 0, 0, 0, 424, 339, 0, 0]);
     t.string("OpenDP Controller — KD21A RGB editor");
     t.0.push(9);
     t.string("Segoe UI");
-    t.control(
-        3,
-        [10, 9, 335, 14],
-        "KD21A numpad    |    0C45:8006    |    Checking device",
-        TEXT,
-    );
+    t.control(3, [10, 9, 335, 14], "Checking device", TEXT);
     t.control(36, [350, 5, 55, 17], "Rescan", BUTTON);
-    for (i, line) in KEYS.lines().enumerate() {
+    for (i, line) in KD21A.layout.lines().enumerate() {
         let f: Vec<_> = line.split('\t').collect();
         let n = |j: usize| f[j].parse::<u16>().unwrap();
         t.control(
@@ -138,21 +134,23 @@ fn template() -> Vec<u32> {
             BUTTON,
         );
     }
-    t.control(35, [165, 221, 107, 17], "Reset draft", BUTTON);
+    t.control(44, [165, 221, 75, 17], "Pick color…", BUTTON);
+    t.control(35, [244, 221, 67, 17], "Reset draft", BUTTON);
     t.control(
         21,
-        [10, 246, 403, 13],
+        [10, 248, 403, 13],
         "Feature payload (hex)    •    First 16 of 64 bytes, remaining 48 bytes zero",
         TEXT,
     );
-    t.control(22, [10, 261, 405, 17], "", TEXT);
-    t.control(37, [294, 221, 110, 17], "Apply to numpad", BUTTON);
+    t.control(22, [10, 263, 405, 17], "", TEXT);
+    t.control(37, [315, 221, 94, 17], "Apply to numpad", BUTTON);
     t.control(
         38,
-        [10, 281, 405, 30],
+        [10, 307, 405, 30],
         "Draft only. Close the vendor app before applying.",
         TEXT,
     );
+    t.control(46,[10,283,405,22],"These are draft settings. Apply replaces current lighting, including changes made with shortcuts.",TEXT);
     t.finish()
 }
 fn wide(s: &str) -> Vec<u16> {
@@ -181,8 +179,17 @@ fn combo(w: Window, id: i32, items: &[&str], index: usize) {
     send(w, id, 0x14e, index);
 }
 thread_local! {
- static DRAFTS:Cell<[Settings;20]>=Cell::new(std::array::from_fn(Settings::initial));
+ static DRAFTS:Cell<[Settings;20]>=Cell::new(std::array::from_fn(initial));
  static VALID:Cell<bool>=const{Cell::new(false)}; static PRESENT:Cell<bool>=const{Cell::new(false)}; static BUSY:Cell<bool>=const{Cell::new(false)}; static LOADING:Cell<bool>=const{Cell::new(false)};
+}
+fn initial(m: usize) -> Settings {
+    let mut s = Settings::initial(m);
+    let map = KD21A.lighting().expect("KD21A lighting map");
+    let [lo, hi] = map.brightness();
+    s.brightness = s.brightness.clamp(lo, hi);
+    let [lo, hi] = map.speed();
+    s.speed = s.speed.clamp(lo, hi);
+    s
 }
 fn mode(w: Window) -> usize {
     (send(w, 10, 0x147, 0) as usize).min(19)
@@ -221,10 +228,22 @@ fn preview(w: Window, m: usize, s: Settings) {
         format!("RGB #{r:02X}{g:02X}{b:02X}  •  Channels 0–255")
     };
     label(w, 19, &hint);
+    unsafe {
+        EnableWindow(GetDlgItem(w, 44), enabled(15, m, s) as i32);
+    }
     VALID.set(true);
     update_apply(w);
-    label(w, 38, "Draft only. Close the vendor app before applying.");
-    let p = s.packet(m);
+    label(
+        w,
+        38,
+        "Edits are saved locally per effect. Only Apply changes the numpad.",
+    );
+    let Ok(p) = KD21A.lighting().and_then(|map| map.packet(m, s)) else {
+        VALID.set(false);
+        update_apply(w);
+        label(w, 22, "Unsupported lighting values");
+        return;
+    };
     label(
         w,
         22,
@@ -238,8 +257,14 @@ fn preview(w: Window, m: usize, s: Settings) {
 fn load(w: Window, m: usize) {
     LOADING.set(true);
     let s = DRAFTS.get()[m];
-    for (id, value) in [(11, s.brightness), (12, s.speed)] {
-        combo(w, id, &["1", "2", "3", "4", "5"], (value - 1) as usize);
+    let map = KD21A.lighting().expect("KD21A lighting map");
+    for (id, value, [lo, hi]) in [
+        (11, s.brightness, map.brightness()),
+        (12, s.speed, map.speed()),
+    ] {
+        let names: Vec<_> = (lo..=hi).map(|v| v.to_string()).collect();
+        let refs: Vec<_> = names.iter().map(String::as_str).collect();
+        combo(w, id, &refs, (value - lo) as usize);
     }
     let dirs: &[&str] = match m {
         10 => &["Up", "Down"],
@@ -262,10 +287,11 @@ fn edit(w: Window, id: u16) {
         30..=34 => {
             s.rgb = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255; 3], [0; 3]][(id - 30) as usize]
         }
-        35 => *s = Settings::initial(m),
+        35 => *s = initial(m),
         _ => {
-            s.brightness = (send(w, 11, 0x147, 0) + 1) as u8;
-            s.speed = (send(w, 12, 0x147, 0) + 1) as u8;
+            let map = KD21A.lighting().expect("KD21A lighting map");
+            s.brightness = (send(w, 11, 0x147, 0) + isize::from(map.brightness()[0])) as u8;
+            s.speed = (send(w, 12, 0x147, 0) + isize::from(map.speed()[0])) as u8;
             s.direction = send(w, 13, 0x147, 0) as u8 + if m == 10 { 2 } else { 0 };
             s.colorful = send(w, 14, 0xf0, 0) == 1;
             if !s.colorful {
@@ -292,6 +318,9 @@ fn edit(w: Window, id: u16) {
         load(w, m)
     } else {
         preview(w, m, drafts[m])
+    }
+    if VALID.get() && !BUSY.get() {
+        preferences::remember(w, m);
     }
 }
 type Job = std::thread::JoinHandle<std::io::Result<()>>;
@@ -329,13 +358,13 @@ fn apply_click(w: Window) {
         return;
     }
     BUSY.set(true);
-    for id in (10..=17).chain(30..=37) {
+    for id in (10..=17).chain(30..=37).chain([44]) {
         unsafe {
             EnableWindow(GetDlgItem(w, id), 0);
         }
     }
     label(w, 38, "Sending lighting settings to KD21A…");
-    match std::thread::Builder::new().spawn(move || opendp_controller::kd21a::apply(m, settings)) {
+    match std::thread::Builder::new().spawn(move || KD21A.apply(m, settings)) {
         Ok(job) => JOB.with(|j| {
             j.replace(Some(job));
         }),
@@ -388,6 +417,7 @@ extern "system" fn dialog(w: Window, msg: u32, wp: usize, lp: isize) -> isize {
                 send(w, id, 0xc5, 3);
             }
             load(w, 1);
+            preferences::restore(w);
         }
         0x138 if unsafe { GetDlgItem(w, 18) } as isize == lp => unsafe {
             SetDCBrushColor(wp, GetWindowLongPtrW(w, USER_DATA) as u32);
@@ -399,11 +429,12 @@ extern "system" fn dialog(w: Window, msg: u32, wp: usize, lp: isize) -> isize {
                 EndDialog(w, 0);
             },
             (36, 0) => scan(w),
+            (44, 0) => preferences::pick_color(w),
             (37, 0) => apply_click(w),
             (10, 1) => load(w, mode(w)),
             (id @ 11..=13, 1) | (id @ 15..=17, 0x300) | (id @ (14 | 30..=35), 0) => edit(w, id),
             (id @ 100..=120, 0) => {
-                if let Some(line) = KEYS.lines().nth((id - 100) as usize) {
+                if let Some(line) = KD21A.layout.lines().nth((id - 100) as usize) {
                     let f: Vec<_> = line.split('\t').collect();
                     label(
                         w,
@@ -448,7 +479,7 @@ fn native_controls() {
         dialog(w, msg, wp, lp);
         let style = unsafe { GetWindowLongPtrW(w, -16) };
         let mut ok = style & 0x0b0000 == 0x0b0000
-            && KEYS.lines().count() == 21
+            && KD21A.layout.lines().count() == 21
             && send(w, 10, 0x146, 0) == 20;
         let choose = |m| {
             send(w, 10, 0x14e, m);
@@ -464,6 +495,10 @@ fn native_controls() {
         ok &= text(w, 22).contains("05  03  03  00");
         choose(1);
         ok &= text(w, 15) == "64";
+        label(w, 15, "91");
+        send(w, 11, 0x14e, 2);
+        dialog(w, 0x111, 65536 + 11, 0);
+        label(w, 15, "999");
         dialog(w, 0x111, 113, 0);
         ok &= text(w, 4).contains("69");
         choose(0);
@@ -473,5 +508,26 @@ fn native_controls() {
         }
         1
     }
-    assert_eq!(run(check), 1);
+    let path = preferences::path().unwrap();
+    assert!(!path.exists());
+    let result = run(check);
+    DRAFTS.set(std::array::from_fn(initial));
+    extern "system" fn reopened(w: Window, msg: u32, wp: usize, lp: isize) -> isize {
+        if msg != 0x110 {
+            return dialog(w, msg, wp, lp);
+        }
+        dialog(w, msg, wp, lp);
+        let mut ok = mode(w) == 1 && text(w, 15) == "91" && send(w, 11, 0x147, 0) == 2;
+        send(w, 10, 0x14e, 10);
+        dialog(w, 0x111, 65536 + 10, 0);
+        ok &= send(w, 13, 0x147, 0) == 1 && send(w, 11, 0x147, 0) == 4;
+        unsafe {
+            EndDialog(w, ok as isize);
+        }
+        1
+    }
+    let restored = run(reopened);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(result, 1);
+    assert_eq!(restored, 1);
 }
